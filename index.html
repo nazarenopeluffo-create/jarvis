@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="theme-color" content="#020812">
+<title>J.A.R.V.I.S.</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%;background:radial-gradient(circle at 50% 40%,#06223a 0%,#020812 70%);color:#7fe8ff;font-family:"Segoe UI",Roboto,sans-serif;overflow:hidden}
+  #app{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:24px 16px}
+  h1{letter-spacing:.5em;font-weight:300;font-size:22px;text-shadow:0 0 12px #2fd3ff}
+  #status{font-size:13px;letter-spacing:.2em;opacity:.8;margin-top:6px;text-align:center}
+  #reactor{position:relative;width:240px;height:240px;border-radius:50%;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .ring{position:absolute;inset:0;border-radius:50%;border:2px solid rgba(47,211,255,.5)}
+  .r1{border-style:dashed;animation:spin 18s linear infinite}
+  .r2{inset:22px;border-width:6px;border-color:rgba(47,211,255,.25) #2fd3ff rgba(47,211,255,.25) #2fd3ff;animation:spin 6s linear infinite reverse}
+  .r3{inset:50px;border:3px dotted #2fd3ff;animation:spin 10s linear infinite}
+  .core{position:absolute;inset:80px;border-radius:50%;background:radial-gradient(circle,#fff 0%,#9ff3ff 30%,#18b8ff 65%,transparent 72%);box-shadow:0 0 40px #2fd3ff,0 0 90px #0a8bd6;transition:transform .2s}
+  #reactor.listening .core{animation:pulse .8s ease-in-out infinite}
+  #reactor.speaking .core{animation:pulse .35s ease-in-out infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @keyframes pulse{50%{transform:scale(1.18);box-shadow:0 0 70px #2fd3ff,0 0 140px #0a8bd6}}
+  #log{width:100%;max-width:520px;height:30vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:8px;border-top:1px solid rgba(47,211,255,.3)}
+  .msg{font-size:15px;line-height:1.35;padding:8px 12px;border-radius:10px;max-width:85%}
+  .you{align-self:flex-end;background:rgba(47,211,255,.12);color:#cdf7ff}
+  .jv{align-self:flex-start;border:1px solid rgba(47,211,255,.35);text-shadow:0 0 6px rgba(47,211,255,.6)}
+  #bar{display:flex;gap:8px;width:100%;max-width:520px}
+  #txt{flex:1;background:rgba(0,0,0,.4);border:1px solid rgba(47,211,255,.4);color:#cdf7ff;border-radius:10px;padding:12px;font-size:16px}
+  button{background:rgba(47,211,255,.15);border:1px solid #2fd3ff;color:#7fe8ff;border-radius:10px;padding:0 16px;font-size:15px}
+  #hint{font-size:12px;opacity:.6;text-align:center;margin-top:4px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div style="text-align:center">
+    <h1>J.A.R.V.I.S.</h1>
+    <div id="status">EN ESPERA</div>
+  </div>
+  <div id="reactor"><div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div><div class="core"></div></div>
+  <div id="log"></div>
+  <div style="width:100%;max-width:520px">
+    <div id="bar"><input id="txt" placeholder="Escribí una orden..." autocomplete="off"><button id="send">▶</button></div>
+    <div id="hint">Tocá el reactor y hablá. Probá: "qué hora es", "clima", "contame un chiste", "abrí WhatsApp", "buscá Iron Man", "temporizador de 5 minutos", "ayuda"</div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const reactor=$('reactor'),statusEl=$('status'),log=$('log');
+let name=localStorage.getItem('jv_name')||'señor';
+let voice=null;
+
+function pickVoice(){
+  const vs=speechSynthesis.getVoices();
+  voice=vs.find(v=>/es[-_](AR|US|MX)/i.test(v.lang)&&/male|hombre|diego|jorge|juan/i.test(v.name))
+     ||vs.find(v=>/^es/i.test(v.lang))||null;
+}
+speechSynthesis.onvoiceschanged=pickVoice;pickVoice();
+
+function add(text,who){const d=document.createElement('div');d.className='msg '+who;d.textContent=text;log.appendChild(d);log.scrollTop=log.scrollHeight;}
+function setState(s,label){reactor.className=s;statusEl.textContent=label;}
+
+function say(text){
+  add(text,'jv');
+  speechSynthesis.cancel();
+  const u=new SpeechSynthesisUtterance(text);
+  u.lang='es-AR';if(voice)u.voice=voice;u.rate=1.02;u.pitch=0.8;
+  u.onstart=()=>setState('speaking','HABLANDO');
+  u.onend=()=>setState('','EN ESPERA');
+  speechSynthesis.speak(u);
+}
+
+const jokes=[
+  "¿Por qué el robot fue al médico? Porque tenía un virus.",
+  "Intenté hacer un chiste sobre UDP, pero no sé si te llegó.",
+  "Le pregunté a Ultron si quería ser mi amigo. Dijo que no tiene cuerdas para eso.",
+  "¿Qué le dice un bit a otro bit? Nos vemos en el bus.",
+  "Mi batería y yo tenemos algo en común: los dos necesitamos cargar energía después de Roblox."
+];
+let timers=[];
+const APPS={
+ youtube:{url:'https://www.youtube.com',pkg:'com.google.android.youtube'},
+ whatsapp:{url:'https://wa.me',pkg:'com.whatsapp'},
+ instagram:{url:'https://www.instagram.com',pkg:'com.instagram.android'},
+ tiktok:{url:'https://www.tiktok.com',pkg:'com.zhiliaoapp.musically'},
+ spotify:{url:'https://open.spotify.com',pkg:'com.spotify.music'},
+ roblox:{url:'https://www.roblox.com/home',pkg:'com.roblox.client'},
+ discord:{url:'https://discord.com/app',pkg:'com.discord'},
+ netflix:{url:'https://www.netflix.com',pkg:'com.netflix.mediaclient'},
+ gmail:{url:'https://mail.google.com',pkg:'com.google.android.gm'},
+ maps:{url:'https://maps.google.com',pkg:'com.google.android.apps.maps'},
+ mapa:{url:'https://maps.google.com',pkg:'com.google.android.apps.maps'},
+ 'google maps':{url:'https://maps.google.com',pkg:'com.google.android.apps.maps'},
+ google:{url:'https://www.google.com',pkg:'com.google.android.googlequicksearchbox'},
+ chrome:{url:'https://www.google.com',pkg:'com.android.chrome'},
+ gemini:{url:'https://gemini.google.com',pkg:'com.google.android.apps.bard'},
+ github:{url:'https://github.com',pkg:'com.github.android'},
+ twitch:{url:'https://www.twitch.tv',pkg:'tv.twitch.android.app'},
+ kick:{url:'https://kick.com',pkg:'com.kick.mobile'},
+ 'mercado libre':{url:'https://www.mercadolibre.com.ar',pkg:'com.mercadolibre'},
+ 'mercado pago':{url:'https://www.mercadopago.com.ar',pkg:'com.mercadopago.wallet'},
+ telegram:{url:'https://t.me',pkg:'org.telegram.messenger'},
+ facebook:{url:'https://www.facebook.com',pkg:'com.facebook.katana'},
+ x:{url:'https://x.com',pkg:'com.twitter.android'},
+ twitter:{url:'https://x.com',pkg:'com.twitter.android'},
+ 'play store':{url:'https://play.google.com/store',pkg:'com.android.vending'},
+ lightroom:{pkg:'com.adobe.lrmobile'},
+ snapseed:{pkg:'com.niksoftware.snapseed'},
+ 'google fotos':{url:'https://photos.google.com',pkg:'com.google.android.apps.photos'},
+ fotos:{url:'https://photos.google.com',pkg:'com.google.android.apps.photos'},
+ drive:{url:'https://drive.google.com',pkg:'com.google.android.apps.docs'},
+ calendario:{url:'https://calendar.google.com',pkg:'com.google.android.calendar'},
+ classroom:{url:'https://classroom.google.com',pkg:'com.google.android.apps.classroom'},
+ minecraft:{pkg:'com.mojang.minecraftpe'},
+ 'brawl stars':{pkg:'com.supercell.brawlstars'},
+ 'clash royale':{pkg:'com.supercell.clashroyale'},
+ 'free fire':{pkg:'com.dts.freefireth'},
+ fortnite:{pkg:'com.epicgames.fortnite'},
+ 'among us':{pkg:'com.innersloth.spacemafia'},
+ 'stumble guys':{pkg:'com.kitkagames.fallbuddies'},
+ 'subway surfers':{pkg:'com.kiloo.subwaysurf'},
+ 'pokemon go':{pkg:'com.nianticlabs.pokemongo'},
+ duolingo:{url:'https://www.duolingo.com',pkg:'com.duolingo'},
+ hark:{url:'https://hark.com'},
+ 'armadura de hierro':{url:'https://nazarenopeluffo-create.github.io/armadura-de-hierro/'}
+};
+const isAndroid=/Android/i.test(navigator.userAgent);
+function appLink(a,label){
+  if(isAndroid&&a.pkg){
+    const fb=a.url||('https://play.google.com/store/apps/details?id='+a.pkg);
+    return 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package='+a.pkg+';S.browser_fallback_url='+encodeURIComponent(fb)+';end';
+  }
+  return a.url||('https://play.google.com/store/apps/details?id='+a.pkg);
+}
+function openButton(label,href){
+  const b=document.createElement('a');b.href=href;b.target='_self';b.textContent='▶ Abrir '+label;
+  b.style.cssText='align-self:flex-start;display:inline-block;padding:10px 16px;border:1px solid #2fd3ff;border-radius:10px;color:#7fe8ff;background:rgba(47,211,255,.18);text-decoration:none;font-size:15px';
+  log.appendChild(b);log.scrollTop=log.scrollHeight;
+}
+function openApp(q){
+  q=q.toLowerCase().replace(/^(app|aplicaci[oó]n) /,'').trim();
+  let key=Object.keys(APPS).find(k=>q===k)||Object.keys(APPS).find(k=>q.includes(k)||k.includes(q));
+  let href,label;
+  if(key){label=key.replace(/\b\w/g,c=>c.toUpperCase());href=appLink(APPS[key],label);}
+  else{label=q;href=isAndroid?'market://search?q='+encodeURIComponent(q)+'&c=apps':'https://play.google.com/store/search?q='+encodeURIComponent(q)+'&c=apps';}
+  openButton(label,href);
+  setTimeout(()=>{try{location.href=href;}catch(_){}} ,1300);
+  return key?`Abriendo ${label}. Si no se abre solo, tocá el botón.`:`No tengo ${q} en mi base de datos. Te lo busco en Play Store, ahí tocá Abrir.`;
+}
+
+
+const commands=[
+  {re:/^(hola|buen(os|as) (d[ií]as|tardes|noches)|hey|jarvis)\b/, run:()=>{const h=new Date().getHours();return (h<12?'Buenos días':h<20?'Buenas tardes':'Buenas noches')+`, ${name}. Todos los sistemas en línea. ¿En qué te ayudo?`;}},
+  {re:/llamame (.+)/, run:m=>{name=m[1].trim();localStorage.setItem('jv_name',name);return `Entendido. Desde ahora te digo ${name}.`;}},
+  {re:/(qu[eé] hora|la hora)/, run:()=>{const d=new Date();return `Son las ${d.getHours()} y ${String(d.getMinutes()).padStart(2,'0')}, ${name}.`;}},
+  {re:/(qu[eé] d[ií]a|fecha)/, run:()=>`Hoy es ${new Date().toLocaleDateString('es-AR',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}.`},
+  {re:/(clima|temperatura|tiempo hace|va a llover)/, run:()=>{weather();return null;}},
+  {re:/chiste/, run:()=>jokes[Math.floor(Math.random()*jokes.length)]},
+  {re:/(temporizador|timer|alarma) de (\d+) (segundo|minuto)s?/, run:m=>{const n=+m[2],ms=n*(m[3]==='minuto'?60000:1000);timers.push(setTimeout(()=>{beep();say(`${name}, terminó tu temporizador de ${n} ${m[3]}${n>1?'s':''}.`);},ms));return `Temporizador de ${n} ${m[3]}${n>1?'s':''} activado. Dejá esta pantalla abierta.`;}},
+  {re:/^(abr[ií]r?|abr[ií]me|inici[aá]r?|lanz[aá]r?|ejecut[aá]r?) (la app |la aplicaci[oó]n |el |la )?(.+)/, run:m=>openApp(m[3].trim())},
+  {re:/(pon[eé]|reproduc[ií]) (.+)/, run:m=>{setTimeout(()=>window.open('https://www.youtube.com/results?search_query='+encodeURIComponent(m[2]),'_blank'),1200);return `Buscando ${m[2]} en YouTube.`;}},
+  {re:/busc[aá](r)? (.+)/, run:m=>{setTimeout(()=>window.open('https://www.google.com/search?q='+encodeURIComponent(m[2]),'_blank'),1200);return `Buscando ${m[2]}.`;}},
+  {re:/cu[aá]nto es ([\d\s\.\,\+\-\*x\/por más menos dividido]+)/, run:m=>{let e=m[1].replace(/por|x/g,'*').replace(/más/g,'+').replace(/menos/g,'-').replace(/dividido/g,'/').replace(/,/g,'.');if(!/^[\d\s\.\+\-\*\/]+$/.test(e))return 'No pude leer esa cuenta.';try{const r=Function('return ('+e+')')();return `Da ${Math.round(r*1000)/1000}.`;}catch(_){return 'No pude resolver esa cuenta.';}}},
+  {re:/(bater[ií]a)/, run:()=>{if(navigator.getBattery){navigator.getBattery().then(b=>say(`Batería al ${Math.round(b.level*100)} por ciento${b.charging?', cargando':''}.`));return null;}return 'No tengo acceso a la batería en este navegador.';}},
+  {re:/protocolo fiesta/, run:()=>{document.body.style.animation='none';flash();return 'Protocolo Fiesta activado. Que empiece el show.';}},
+  {re:/(qui[eé]n sos|c[oó]mo te llam[aá]s)/, run:()=>`Soy JARVIS, Just A Rather Very Intelligent System. Tu asistente personal, ${name}.`},
+  {re:/(gracias|genial|bien hecho)/, run:()=>`Para eso estoy, ${name}.`},
+  {re:/(ayuda|qu[eé] pod[eé]s hacer)/, run:()=>'Puedo decirte la hora, la fecha y el clima, contarte chistes, poner temporizadores, abrir cualquier app, como WhatsApp, Roblox o Spotify, buscar en Google, hacer cuentas, ver la batería y activar el Protocolo Fiesta.'},
+];
+
+function handle(raw){
+  const t=raw.toLowerCase().normalize('NFC').replace(/[¿?¡!\.,]/g,'').trim();
+  if(!t)return;
+  const t2=t.replace(/^(oye |hey )?jarvis /,'');
+  add(raw,'you');
+  for(const c of commands){const m=t2.match(c.re);if(m){const r=c.run(m);if(r)say(r);return;}}
+  say(`No tengo ese protocolo todavía, ${name}. Decí "ayuda" para ver lo que sé hacer.`);
+}
+
+function weather(){
+  const go=(lat,lon,place)=>fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1`)
+    .then(r=>r.json()).then(d=>{const c=d.current,dd=d.daily;say(`En ${place} hace ${Math.round(c.temperature_2m)} grados. Hoy, máxima de ${Math.round(dd.temperature_2m_max[0])} y mínima de ${Math.round(dd.temperature_2m_min[0])}, con ${dd.precipitation_probability_max[0]} por ciento de probabilidad de lluvia.`);})
+    .catch(()=>say('No pude conectar con el satélite meteorológico.'));
+  if(navigator.geolocation){navigator.geolocation.getCurrentPosition(p=>go(p.coords.latitude,p.coords.longitude,'tu zona'),()=>go(-33.13,-64.35,'Río Cuarto'),{timeout:6000});}
+  else go(-33.13,-64.35,'Río Cuarto');
+}
+function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator();o.frequency.value=880;o.connect(a.destination);o.start();setTimeout(()=>o.stop(),600);}catch(_){}}
+function flash(){let i=0;const cols=['#ff2a6d','#05d9e8','#f5d300','#00ff9f','#b967ff'];const iv=setInterval(()=>{document.body.style.background=cols[i++%cols.length];if(i>14){clearInterval(iv);document.body.style.background='';}},180);}
+
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null;
+if(SR){
+  rec=new SR();rec.lang='es-AR';rec.interimResults=false;rec.maxAlternatives=1;
+  rec.onstart=()=>setState('listening','ESCUCHANDO...');
+  rec.onresult=e=>handle(e.results[0][0].transcript);
+  rec.onerror=e=>{setState('','EN ESPERA');if(e.error==='not-allowed')say('Necesito permiso para usar el micrófono.');};
+  rec.onend=()=>{if(reactor.className==='listening')setState('','EN ESPERA');};
+}
+reactor.onclick=()=>{
+  speechSynthesis.cancel();
+  if(!rec){say('Este navegador no tiene reconocimiento de voz. Abrime en Chrome, o escribime abajo.');return;}
+  try{rec.start();}catch(_){rec.stop();}
+};
+$('send').onclick=()=>{handle($('txt').value);$('txt').value='';};
+$('txt').addEventListener('keydown',e=>{if(e.key==='Enter')$('send').click();});
+setTimeout(()=>add(`Sistemas en línea. Tocá el reactor para hablarme, ${name}.`,'jv'),400);
+</script>
+</body>
+</html>
