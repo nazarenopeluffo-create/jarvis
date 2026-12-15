@@ -38,10 +38,11 @@
     <div id="status">EN ESPERA</div>
   </div>
   <div id="reactor"><div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div><div class="core"></div></div>
+  <button id="wake" style="padding:10px 18px;letter-spacing:.15em">🎙 MODO "JARVIS": APAGADO</button>
   <div id="log"></div>
   <div style="width:100%;max-width:520px">
     <div id="bar"><input id="txt" placeholder="Escribí una orden..." autocomplete="off"><button id="send">▶</button></div>
-    <div id="hint">Tocá el reactor y hablá. Probá: "qué hora es", "clima", "contame un chiste", "abrí WhatsApp", "buscá Iron Man", "temporizador de 5 minutos", "ayuda"</div>
+    <div id="hint">Encendé el modo "Jarvis" y decí "Jarvis, ..." o tocá el reactor. Probá: "qué hora es", "clima", "contame un chiste", "abrí WhatsApp", "buscá Iron Man", "temporizador de 5 minutos", "ayuda"</div>
   </div>
 </div>
 <script>
@@ -63,10 +64,11 @@ function setState(s,label){reactor.className=s;statusEl.textContent=label;}
 function say(text){
   add(text,'jv');
   speechSynthesis.cancel();
+  if(wakeRec){try{wakeRec.abort();}catch(_){}}
   const u=new SpeechSynthesisUtterance(text);
   u.lang='es-AR';if(voice)u.voice=voice;u.rate=1.02;u.pitch=0.8;
   u.onstart=()=>setState('speaking','HABLANDO');
-  u.onend=()=>setState('','EN ESPERA');
+  u.onend=()=>{setState('',wakeOn?'ESCUCHANDO "JARVIS"':'EN ESPERA');if(wakeOn)startWake();};
   speechSynthesis.speak(u);
 }
 
@@ -158,6 +160,7 @@ const commands=[
   {re:/chiste/, run:()=>jokes[Math.floor(Math.random()*jokes.length)]},
   {re:/(temporizador|timer|alarma) de (\d+) (segundo|minuto)s?/, run:m=>{const n=+m[2],ms=n*(m[3]==='minuto'?60000:1000);timers.push(setTimeout(()=>{beep();say(`${name}, terminó tu temporizador de ${n} ${m[3]}${n>1?'s':''}.`);},ms));return `Temporizador de ${n} ${m[3]}${n>1?'s':''} activado. Dejá esta pantalla abierta.`;}},
   {re:/^(abr[ií]r?|abr[ií]me|inici[aá]r?|lanz[aá]r?|ejecut[aá]r?) (la app |la aplicaci[oó]n |el |la )?(.+)/, run:m=>openApp(m[3].trim())},
+  {re:/(pon[eé]|reproduc[ií]) (.+) en spotify/, run:m=>{const u=isAndroid?'spotify:search:'+encodeURIComponent(m[2]):'https://open.spotify.com/search/'+encodeURIComponent(m[2]);openButton(m[2]+' en Spotify',u);setTimeout(()=>{location.href=u;},1200);return `Poniendo ${m[2]} en Spotify.`;}},
   {re:/(pon[eé]|reproduc[ií]) (.+)/, run:m=>{setTimeout(()=>window.open('https://www.youtube.com/results?search_query='+encodeURIComponent(m[2]),'_blank'),1200);return `Buscando ${m[2]} en YouTube.`;}},
   {re:/busc[aá](r)? (.+)/, run:m=>{setTimeout(()=>window.open('https://www.google.com/search?q='+encodeURIComponent(m[2]),'_blank'),1200);return `Buscando ${m[2]}.`;}},
   {re:/cu[aá]nto es ([\d\s\.\,\+\-\*x\/por más menos dividido]+)/, run:m=>{let e=m[1].replace(/por|x/g,'*').replace(/más/g,'+').replace(/menos/g,'-').replace(/dividido/g,'/').replace(/,/g,'.');if(!/^[\d\s\.\+\-\*\/]+$/.test(e))return 'No pude leer esa cuenta.';try{const r=Function('return ('+e+')')();return `Da ${Math.round(r*1000)/1000}.`;}catch(_){return 'No pude resolver esa cuenta.';}}},
@@ -165,7 +168,7 @@ const commands=[
   {re:/protocolo fiesta/, run:()=>{document.body.style.animation='none';flash();return 'Protocolo Fiesta activado. Que empiece el show.';}},
   {re:/(qui[eé]n sos|c[oó]mo te llam[aá]s)/, run:()=>`Soy JARVIS, Just A Rather Very Intelligent System. Tu asistente personal, ${name}.`},
   {re:/(gracias|genial|bien hecho)/, run:()=>`Para eso estoy, ${name}.`},
-  {re:/(ayuda|qu[eé] pod[eé]s hacer)/, run:()=>'Puedo decirte la hora, la fecha y el clima, contarte chistes, poner temporizadores, abrir cualquier app, como WhatsApp, Roblox o Spotify, buscar en Google, hacer cuentas, ver la batería y activar el Protocolo Fiesta.'},
+  {re:/(ayuda|qu[eé] pod[eé]s hacer)/, run:()=>'Puedo decirte la hora, la fecha y el clima, contarte chistes, poner temporizadores, abrir cualquier app, como WhatsApp, Roblox o Spotify, buscar en Google, hacer cuentas, ver la batería y activar el Protocolo Fiesta. Con el modo Jarvis encendido, me despertás diciendo mi nombre.'},
 ];
 
 function handle(raw){
@@ -196,6 +199,31 @@ if(SR){
   rec.onerror=e=>{setState('','EN ESPERA');if(e.error==='not-allowed')say('Necesito permiso para usar el micrófono.');};
   rec.onend=()=>{if(reactor.className==='listening')setState('','EN ESPERA');};
 }
+
+let wakeOn=false,wakeRec=null,armed=false;
+function startWake(){
+  if(!SR||!wakeOn||speechSynthesis.speaking)return;
+  wakeRec=new SR();wakeRec.lang='es-AR';wakeRec.continuous=true;wakeRec.interimResults=false;
+  wakeRec.onresult=e=>{
+    const t=e.results[e.results.length-1][0].transcript.trim();
+    const low=t.toLowerCase();
+    const i=low.search(/jarvis|yarvis|charvis|jarbis/);
+    if(i>=0){
+      const rest=t.slice(i).replace(/^\S+[,\s]*/,'');
+      if(rest.length>1){armed=false;handle(rest);}else{armed=true;say(`¿Sí, ${name}?`);}
+    }else if(armed){armed=false;handle(t);}
+  };
+  wakeRec.onerror=e=>{if(e.error==='not-allowed'){wakeOn=false;updWake();say('Necesito permiso para usar el micrófono.');}};
+  wakeRec.onend=()=>{if(wakeOn&&!speechSynthesis.speaking)setTimeout(startWake,300);};
+  try{wakeRec.start();setState('','ESCUCHANDO "JARVIS"');}catch(_){}
+}
+function updWake(){$('wake').textContent='🎙 MODO "JARVIS": '+(wakeOn?'ENCENDIDO':'APAGADO');$('wake').style.background=wakeOn?'rgba(47,211,255,.4)':'';}
+$('wake').onclick=()=>{
+  if(!SR){say('Este navegador no tiene reconocimiento de voz. Abrime en Chrome.');return;}
+  wakeOn=!wakeOn;updWake();
+  if(wakeOn){say(`Modo escucha activado. Decí Jarvis y tu orden, ${name}.`);}
+  else{try{wakeRec&&wakeRec.abort();}catch(_){}setState('','EN ESPERA');}
+};
 reactor.onclick=()=>{
   speechSynthesis.cancel();
   if(!rec){say('Este navegador no tiene reconocimiento de voz. Abrime en Chrome, o escribime abajo.');return;}
